@@ -1,0 +1,1190 @@
+"use client";
+
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import {
+  Layout, Card, Row, Col, Button, Select, Progress, Typography, Table, 
+  Space, Tag, Modal, message, Input, Empty, Spin, DatePicker
+} from "antd";
+import type { Dayjs } from 'dayjs';
+import {
+  UploadOutlined, FileTextOutlined, CheckCircleOutlined,
+  ReloadOutlined, SearchOutlined, DeleteOutlined, CopyOutlined, EditOutlined, 
+  CloseCircleOutlined, RobotOutlined, ThunderboltOutlined, SettingOutlined
+} from "@ant-design/icons";
+import { UploadZone } from "@/components/UploadZone";
+import { DataGrid } from "@/components/DataGrid";
+import { MappingModal } from "@/components/MappingModal";
+import { RuleConfig, RuleEngine } from "@/utils/ruleEngine";
+import { standardFields, guessMapping } from "@/utils/excel";
+import { validateStandardData, ValidationError } from "@/utils/validation";
+import * as XLSX from "xlsx";
+
+const { Content } = Layout;
+const { Title, Text } = Typography;
+
+export default function Home() {
+  // ========= 状态管理 =========
+  const [step, setStep] = useState<"idle" | "uploaded" | "parsing" | "preview" | "submitting" | "done" | "failed">("idle");
+  const [progress, setProgress] = useState({ percent: 0, current: 0, total: 0, label: "" });
+  const [submitting, setSubmitting] = useState(false);
+  const [parseError, setParseError] = useState("");
+  
+  // 规则相关
+  const [rulesList, setRulesList] = useState<any[]>([]);
+  const [selectedRuleId, setSelectedRuleId] = useState<string>("ai-detect");
+  const [rulesLoading, setRulesLoading] = useState(false);
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [currentFile, setCurrentFile] = useState<File | null>(null);
+  const [aiRule, setAiRule] = useState<RuleConfig | null>(null);
+  const [fileColumns, setFileColumns] = useState<string[]>([]);
+
+  // 数据相关
+  const [validData, setValidData] = useState<any[]>([]);
+  const [errors, setErrors] = useState<ValidationError[]>([]);
+  const [fileName, setFileName] = useState("");
+  
+  // 历史列表
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [searchCode, setSearchCode] = useState("");
+  const [searchName, setSearchName] = useState("");
+  const [submitResult, setSubmitResult] = useState<{ success: number; skipped: number; total: number } | null>(null);
+  const [searchDateRange, setSearchDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
+
+  // ========= 初始化 =========
+  useEffect(() => {
+    fetchRules();
+    fetchHistory();
+  }, []);
+
+  // ========= 获取解析规则列表 =========
+  const fetchRules = async () => {
+    setRulesLoading(true);
+    try {
+      const res = await fetch("/api/mapping");
+      const data = await res.json();
+      if (res.ok) {
+        setRulesList(data.rules || []);
+      }
+    } catch (e) {
+      console.error("加载解析规则失败:", e);
+    } finally {
+      setRulesLoading(false);
+    }
+  };
+
+  // ========= 历史列表 =========
+  const fetchHistory = async (page = 1, searchOverride?: string, dateOverride?: [Dayjs | null, Dayjs | null] | null | 'clear') => {
+    setHistoryLoading(true);
+    try {
+      const searchVal = searchOverride !== undefined ? searchOverride : (searchCode || searchName);
+      const dates = dateOverride === 'clear' ? null : (dateOverride !== undefined ? dateOverride : searchDateRange);
+      const params = new URLSearchParams({ page: String(page), search: searchVal || '' });
+      if (dates && dates[0]) params.set('startDate', dates[0].startOf('day').toISOString());
+      if (dates && dates[1]) params.set('endDate', dates[1].endOf('day').toISOString());
+      const res = await fetch(`/api/waybills?${params.toString()}`);
+      const data = await res.json();
+      if (res.ok) {
+        setHistoryItems(data.items || []);
+        setHistoryTotal(data.total || 0);
+        setHistoryPage(data.page || 1);
+      }
+    } catch (e) { 
+      console.error(e);
+    } finally { 
+      setHistoryLoading(false); 
+    }
+  };
+
+  // ========= 进度条动画模拟 =========
+  const simulateProgress = (total: number, label: string, onComplete: () => void) => {
+    let currentStep = 0;
+    const totalSteps = 20;
+    const timer = setInterval(() => {
+      currentStep++;
+      const percent = Math.min(100, Math.round((currentStep / totalSteps) * 100));
+      const current = Math.min(total, Math.round((percent / 100) * total));
+      
+      if (currentStep >= totalSteps) {
+        clearInterval(timer);
+        setProgress({ percent: 100, current: total, total, label: "解析完成" });
+        setTimeout(onComplete, 200);
+      } else {
+        setProgress({ percent, current, total, label });
+      }
+    }, 20);
+  };
+
+  // ========= 上传文件（仅记录 + 提取列名，不立即解析） =========
+  const handleFileSelect = async (file: File) => {
+    setCurrentFile(file);
+    setFileName(file.name);
+    setStep("uploaded"); // 进入"已上传，待选规则"状态
+    setSelectedRuleId("ai-detect"); // 默认选中新建规则
+
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (ext === 'xlsx' || ext === 'xls') {
+      try {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = e.target?.result;
+            const workbook = XLSX.read(data, { type: "binary" });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const aoa: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+            let headerRow = aoa[0] || [];
+            for (let i = 0; i < Math.min(aoa.length, 10); i++) {
+              const row = aoa[i] || [];
+              const nonEmpty = row.filter((c: any) => c !== "" && c != null).length;
+              if (nonEmpty >= 3) { headerRow = row; break; }
+            }
+            setFileColumns(headerRow.filter((c: any) => c !== "" && c != null).map(String));
+          } catch {
+            setFileColumns([]);
+          }
+        };
+        reader.readAsBinaryString(file);
+      } catch {
+        setFileColumns([]);
+      }
+    } else {
+      setFileColumns([]);
+    }
+
+    message.success(`文件 "${file.name}" 上传成功，请选择解析规则`);
+  };
+
+  // ========= 选择规则后开始解析 =========
+  const handleStartParse = async () => {
+    if (!currentFile) {
+      message.error("请先上传文件");
+      return;
+    }
+
+    if (selectedRuleId === "ai-detect") {
+      setStep("parsing");
+      setProgress({ percent: 10, current: 0, total: 100, label: "正在上传并分析文件物理特征..." });
+      
+      try {
+        const analyzeFormData = new FormData();
+        analyzeFormData.append("file", currentFile);
+        const analyzeRes = await fetch("/api/mapping/analyze-file", {
+          method: "POST",
+          body: analyzeFormData
+        });
+        
+        if (!analyzeRes.ok) {
+          const err = await analyzeRes.json();
+          throw new Error(err.error || "文件特征分析失败");
+        }
+        
+        const analyzeData = await analyzeRes.json();
+        
+        setProgress({ percent: 50, current: 0, total: 100, label: "大模型正在智能推理匹配规则..." });
+        const generateRes = await fetch("/api/mapping/generate-rule", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileType: analyzeData.fileType,
+            fileName: currentFile.name,
+            excelSample: analyzeData.excelSample,
+            sampleTextText: analyzeData.sampleTextText || analyzeData.textSample || "",
+          })
+        });
+
+        let generateData: any;
+        try {
+          generateData = await generateRes.json();
+        } catch {
+          throw new Error("大模型接口返回了无效响应，请检查 API Key 和 Base URL 配置");
+        }
+
+        if (!generateRes.ok && !generateData?.rule) {
+          throw new Error(generateData?.error || "大模型规则推理失败");
+        }
+        
+        if (generateData.warning) {
+          message.warning(generateData.warning, 5);
+        }
+        
+        setAiRule(generateData.rule);
+        setRuleModalOpen(true);
+        setStep("uploaded"); 
+      } catch (err: any) {
+        message.error("大模型分析文件失败: " + err.message);
+        setParseError(err.message || "大模型分析文件特征失败");
+        setStep("failed");
+      }
+    } else {
+      const chosenRule = rulesList.find(r => r.id === selectedRuleId);
+      if (!chosenRule) {
+        message.error("未找到所选解析规则，请检查");
+        return;
+      }
+      
+      const ruleConfig: RuleConfig = JSON.parse(chosenRule.mappings);
+      await executeParse(currentFile, ruleConfig);
+    }
+  };
+
+  const executeParse = async (file: File, rule: RuleConfig) => {
+    setStep("parsing");
+    setProgress({ percent: 10, current: 0, total: 100, label: "正在执行规则解析引擎..." });
+
+    try {
+      const ext = file.name.split('.').pop()?.toLowerCase();
+      
+      if (rule.fileType === "excel" && (ext === "xlsx" || ext === "xls")) {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+          try {
+            const data = e.target?.result;
+            const workbook = XLSX.read(data, { type: "binary" });
+            let parsedRows = RuleEngine.parseExcel(workbook, rule);
+            
+            if (parsedRows.length === 0) {
+              console.warn("AI 规则未解析出数据，自动降级到标准表头匹配模式");
+              const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+              const aoaData: any[][] = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+              
+              let bestHdrIdx = 0;
+              let bestCount = 0;
+              for (let r = 0; r < Math.min(10, aoaData.length); r++) {
+                const row = aoaData[r] || [];
+                const cnt = row.filter((c: any) => {
+                  const s = String(c).trim();
+                  return s && standardFields.some(f => f.aliases.some(a => s.includes(a)));
+                }).length;
+                if (cnt > bestCount) { bestCount = cnt; bestHdrIdx = r; }
+              }
+              
+              const hdrs = (aoaData[bestHdrIdx] || []).map((h: any) => String(h || '').trim());
+              const autoMapping = guessMapping(hdrs);
+              
+              workbook.SheetNames.forEach(sName => {
+                const ws = workbook.Sheets[sName];
+                const sAoa: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+                
+                let sheetHdrIdx = 0;
+                let sheetBestCount = 0;
+                for (let r = 0; r < Math.min(10, sAoa.length); r++) {
+                  const row = sAoa[r] || [];
+                  const cnt = row.filter((c: any) => {
+                    const s = String(c).trim();
+                    return s && standardFields.some(f => f.aliases.some(a => s.includes(a)));
+                  }).length;
+                  if (cnt > sheetBestCount) { sheetBestCount = cnt; sheetHdrIdx = r; }
+                }
+                
+                const sheetHdrs = (sAoa[sheetHdrIdx] || []).map((h: any) => String(h || '').trim());
+                const sheetMapping = guessMapping(sheetHdrs);
+                
+                for (let i = sheetHdrIdx + 1; i < sAoa.length; i++) {
+                  const rowData = sAoa[i];
+                  if (!rowData || rowData.every((c: any) => c === "")) continue;
+                  if (rowData.some((c: any) => String(c).includes("合计") || String(c).includes("总计"))) continue;
+                  
+                  const item: Record<string, any> = {};
+                  Object.entries(sheetMapping).forEach(([header, fieldKey]) => {
+                    if (fieldKey) {
+                      const ci = sheetHdrs.indexOf(header);
+                      if (ci !== -1 && ci < rowData.length) {
+                        item[fieldKey] = String(rowData[ci] || '').trim();
+                      }
+                    }
+                  });
+                  
+                  if (Object.values(item).some(v => v !== "")) {
+                    parsedRows.push(item);
+                  }
+                }
+              });
+              
+              if (parsedRows.length > 0) {
+                message.info(`AI 规则模式未匹配，已自动切换到标准表头匹配模式，成功解析 ${parsedRows.length} 条`);
+              }
+            }
+            
+            if (parsedRows.length === 0) {
+              message.error("未能解析出任何有效记录，请检查文件格式");
+              setStep("idle");
+              return;
+            }
+
+            simulateProgress(parsedRows.length, `正在对 ${parsedRows.length} 条数据进行物理约束校验...`, () => {
+              const completedRows = parsedRows.map(row => {
+                const completed = { ...row };
+                rule.mappings.forEach(m => {
+                  if (m.defaultValue !== undefined && m.defaultValue !== "" && (completed[m.field] === undefined || completed[m.field] === "")) {
+                    completed[m.field] = m.defaultValue;
+                  }
+                });
+                return completed;
+              });
+
+              const { validData: vData, errors: eData } = validateStandardData(completedRows);
+              setValidData(vData);
+              setErrors(eData);
+              setStep("preview");
+              message.success(`解析完成，共解析出 ${vData.length} 条数据`);
+              checkDbDuplicates(vData, eData);
+            });
+
+          } catch (err: any) {
+            message.error("执行前端解析引擎出错: " + err.message);
+            setStep("idle");
+          }
+        };
+        reader.readAsBinaryString(file);
+      } else {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("rule", JSON.stringify(rule));
+
+        const res = await fetch("/api/mapping/parse-file", {
+          method: "POST",
+          body: formData
+        });
+        const parseData = await res.json();
+        
+        if (!res.ok) {
+          throw new Error(parseData.error || "后端解析失败");
+        }
+
+        simulateProgress(parseData.count, "正在对解析到的数据进行物理约束校验...", () => {
+          const completedRows = (parseData.data || []).map((row: any) => {
+            const completed = { ...row };
+            rule.mappings.forEach(m => {
+              if (m.defaultValue !== undefined && m.defaultValue !== "" && (completed[m.field] === undefined || completed[m.field] === "")) {
+                completed[m.field] = m.defaultValue;
+              }
+            });
+            return completed;
+          });
+
+          const { validData: vData, errors: eData } = validateStandardData(completedRows);
+          setValidData(vData);
+          setErrors(eData);
+          setStep("preview");
+          message.success(`解析完成，共解析出 ${vData.length} 条数据`);
+          checkDbDuplicates(vData, eData);
+        });
+      }
+    } catch (err: any) {
+      message.error("解析文件失败: " + err.message);
+      setParseError(err.message || "解析文件引擎执行失败");
+      setStep("failed");
+    }
+  };
+
+  const handleManualConfigure = () => {
+    const fileExt = currentFile?.name.split('.').pop()?.toLowerCase();
+    const resolvedFileType = fileExt === "pdf" ? "pdf" : fileExt === "docx" ? "word" : "excel";
+    const initialRule: RuleConfig = {
+      templateName: "手动配置解析规则",
+      fileType: resolvedFileType,
+      mappings: standardFields.map(f => ({
+        field: f.key,
+        column: "",
+        defaultValue: ""
+      })),
+      excel: {
+        sheets: ["*"],
+        headerRow: 1,
+        dataStartRow: 2,
+        skipRowsWith: []
+      },
+      text: {
+        splitPattern: "",
+        fields: [],
+        tableRowRegex: ""
+      }
+    };
+    setAiRule(initialRule);
+    setRuleModalOpen(true);
+  };
+
+  const handleRuleModalConfirm = async (confirmedRule: RuleConfig) => {
+    setRuleModalOpen(false);
+    setStep("parsing");
+    setProgress({ percent: 20, current: 0, total: 100, label: "正在保存规则..." });
+
+    try {
+      fetch("/api/mapping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fingerprint: `custom-${confirmedRule.templateName}-${Date.now()}`,
+          mappings: confirmedRule,
+          templateName: confirmedRule.templateName
+        })
+      }).then(async (saveRes) => {
+        if (saveRes.ok) {
+          fetchRules();
+        }
+      }).catch(() => {});
+
+      if (currentFile) {
+        await executeParse(currentFile, confirmedRule);
+      } else {
+        message.error("文件丢失，请重新上传");
+        setStep("idle");
+      }
+    } catch (e: any) {
+      message.error("处理失败: " + e.message);
+      setStep("idle");
+    }
+  };
+
+  const dbCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  
+  const checkDbDuplicates = useCallback((currentData: any[], _currentErrors: ValidationError[]) => {
+    const itemsToCheck = currentData
+      .filter(r => r.externalCode && r.skuCode)
+      .map(r => ({ externalCode: r.externalCode, skuCode: r.skuCode }));
+    if (itemsToCheck.length === 0) {
+      setErrors(prev => prev.filter(e => e.message !== "与数据库已存在数据重复"));
+      return;
+    }
+    
+    if (dbCheckTimer.current) clearTimeout(dbCheckTimer.current);
+    dbCheckTimer.current = setTimeout(async () => {
+      try {
+        const res = await fetch("/api/waybills/check-duplicates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ items: itemsToCheck })
+        });
+        const dbData = await res.json();
+        if (dbData.duplicates?.length > 0) {
+          const dbErrors: ValidationError[] = [];
+          currentData.forEach((row, i) => {
+            if (row.externalCode && row.skuCode) {
+              const key = `${row.externalCode}_${row.skuCode}`;
+              if (dbData.duplicates.includes(key)) {
+                dbErrors.push({
+                  row: i + 1,
+                  field: "externalCode",
+                  fieldLabel: "外部编码",
+                  message: "与数据库已存在数据重复",
+                });
+              }
+            }
+          });
+          setErrors(prev => [...prev.filter(e => e.message !== "与数据库已存在数据重复"), ...dbErrors]);
+        } else {
+          setErrors(prev => prev.filter(e => e.message !== "与数据库已存在数据重复"));
+        }
+      } catch (e) {}
+    }, 500);
+  }, []);
+
+  const handleDataChange = useCallback((newData: any[]) => {
+    const { validData: vData, errors: eData } = validateStandardData(newData);
+    setValidData(vData);
+    setErrors(eData);
+    checkDbDuplicates(vData, eData);
+  }, [checkDbDuplicates]);
+
+  const exportExcel = () => {
+    const exportData = validData.map(row => {
+      const obj: any = {};
+      standardFields.forEach(f => { obj[f.label] = row[f.key] || ""; });
+      return obj;
+    });
+    const worksheet = XLSX.utils.json_to_sheet(exportData);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Sheet1");
+    XLSX.writeFile(workbook, "导出数据.xlsx");
+  };
+
+  const handleSubmit = async () => {
+    const realErrors = errors.filter(e => !e.isWarning);
+    if (realErrors.length > 0) {
+      message.error(`还有 ${realErrors.length} 处数据错误，请先修正后再提交`);
+      return;
+    }
+    if (validData.length === 0) return;
+
+    setSubmitting(true);
+    setStep("submitting");
+    setSubmitResult(null);
+    setProgress({ percent: 0, current: 0, total: validData.length, label: "正在提交数据..." });
+    
+    let currentStep = 0;
+    const totalSteps = 20;
+    const timer = setInterval(() => {
+      currentStep++;
+      const percent = Math.min(95, Math.round((currentStep / totalSteps) * 95));
+      const current = Math.min(validData.length, Math.round((percent / 100) * validData.length));
+      setProgress({ percent, current, total: validData.length, label: "数据批量入库中..." });
+      if (currentStep >= totalSteps) clearInterval(timer);
+    }, 80);
+
+    try {
+      const res = await fetch("/api/waybills", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ data: validData })
+      });
+      
+      clearInterval(timer);
+      setProgress({ percent: 100, current: validData.length, total: validData.length, label: "提交完成" });
+      
+      if (res.ok) {
+        const resData = await res.json();
+        const skipped = resData.skippedDuplicates || 0;
+        const successCount = resData.count || 0;
+        setSubmitResult({ success: successCount, skipped, total: validData.length });
+        message.success(`成功提交 ${successCount} 条运单数据！`);
+        setStep("done");
+        fetchHistory(1); 
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        message.error(errData.error || "提交失败，请稍后重试");
+        setStep("preview");
+      }
+    } catch (e) {
+      clearInterval(timer);
+      message.error("网络错误，提交失败");
+      setStep("preview");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const realErrors = errors.filter(e => !e.isWarning);
+  const col1Errors = realErrors.slice(0, Math.ceil(realErrors.length / 2));
+  const col2Errors = realErrors.slice(Math.ceil(realErrors.length / 2));
+
+  const historyColumns = [
+    { title: '外部编码', dataIndex: 'externalCode', width: 140 },
+    { title: '收货门店', dataIndex: 'receiverStore', width: 200, ellipsis: true,
+      render: (text: string) => text ? <Tag color="cyan">{text}</Tag> : '-' 
+    },
+    { title: '收件人姓名', dataIndex: 'receiverName', width: 110 },
+    { title: '收件人电话', dataIndex: 'receiverPhone', width: 120 },
+    { title: '收件人地址', dataIndex: 'receiverAddress', width: 220, ellipsis: true },
+    { title: 'SKU编码', dataIndex: 'skuCode', width: 120 },
+    { title: 'SKU名称', dataIndex: 'skuName', width: 140, ellipsis: true },
+    { title: '数量', dataIndex: 'quantity', width: 70, align: 'center' as const },
+    { title: '导入时间', dataIndex: 'createdAt', width: 160,
+      render: (text: string) => text ? new Date(text).toLocaleString('zh-CN') : '-'
+    },
+    { title: '状态', key: 'status', width: 80, align: 'center' as const,
+      render: () => <Tag color="success">已入库</Tag>
+    },
+  ];
+
+  return (
+    <Content style={{ padding: '24px 32px', maxWidth: 1500, margin: '0 auto', width: '100%' }}>
+      {/* 页面标题 */}
+      <div style={{ 
+        marginBottom: 24, 
+        display: 'flex', 
+        justifyContent: 'space-between', 
+        alignItems: 'center',
+        background: 'linear-gradient(90deg, #0fc6c2 0%, #08979c 100%)',
+        padding: '16px 24px',
+        borderRadius: 12,
+        boxShadow: '0 4px 12px rgba(15, 198, 194, 0.15)'
+      }}>
+        <div>
+          <Title level={3} style={{ margin: 0, color: '#fff' }}>🌊 鲸天万能智能文件导入系统 V2</Title>
+          <Text style={{ color: 'rgba(255, 255, 255, 0.85)' }}>大模型解析规则推理 · 全格式通用引擎驱动 · 极端性能优化校验</Text>
+        </div>
+        <Space>
+          <Tag color="white" style={{ color: '#0fc6c2', fontWeight: 'bold' }}>Next.js App Router</Tag>
+          <Tag color="white" style={{ color: '#0fc6c2', fontWeight: 'bold' }}>Prisma ORM</Tag>
+          <Tag color="white" style={{ color: '#08979c', fontWeight: 'bold' }}>DeepSeek AI</Tag>
+        </Space>
+      </div>
+
+      <Row gutter={24}>
+        {/* 左侧：导入区域 */}
+        <Col xs={24} lg={16}>
+          <Card 
+            title={
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                <span style={{ fontWeight: 'bold' }}>📤 文件上传与智能解析</span>
+                {rulesLoading && <Spin size="small" />}
+              </div>
+            }
+            variant="borderless"
+            style={{ marginBottom: 24, borderRadius: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.05)' }}
+          >
+            {step === "idle" && !validData.length && (
+              <UploadZone onFileSelect={handleFileSelect} />
+            )}
+
+            {step === "uploaded" && currentFile && (
+              <div>
+                <div style={{ 
+                  padding: '16px 20px', 
+                  backgroundColor: '#e8fafa', 
+                  border: '1px solid #b5e8e8', 
+                  borderRadius: 10,
+                  marginBottom: 20,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <FileTextOutlined style={{ fontSize: 24, color: '#0fc6c2' }} />
+                    <div>
+                      <Text strong style={{ fontSize: 15 }}>{currentFile.name}</Text>
+                      <Text type="secondary" style={{ marginLeft: 12 }}>
+                        {(currentFile.size / 1024).toFixed(1)} KB · <Tag color="blue" style={{ margin: 0 }}>{currentFile.name.split('.').pop()?.toUpperCase()}</Tag>
+                      </Text>
+                    </div>
+                  </div>
+                  <Button 
+                    size="small" 
+                    danger 
+                    onClick={() => {
+                      setCurrentFile(null);
+                      setFileName("");
+                      setStep("idle");
+                    }}
+                  >
+                    重新选择文件
+                  </Button>
+                </div>
+
+                <div style={{ marginBottom: 20 }}>
+                  <span style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: '#4e5969' }}>
+                    请选择解析规则模板：
+                  </span>
+                  <Select
+                    style={{ width: '100%', height: 40 }}
+                    value={selectedRuleId}
+                    onChange={setSelectedRuleId}
+                    options={[
+                      { label: "✨ 新建解析规则 (通过大模型 AI 预处理分析)", value: "ai-detect" },
+                      ...rulesList.map(r => ({ label: `📋 [已存模板] ${r.templateName || r.fingerprint}`, value: r.id }))
+                    ]}
+                    optionRender={(option) => {
+                      if (option.value === "ai-detect") {
+                        return <span>{option.label}</span>;
+                      }
+                      return (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{option.label}</span>
+                          <DeleteOutlined
+                            style={{ color: '#ff4d4f', fontSize: 14, marginLeft: 8, flexShrink: 0 }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rule = rulesList.find(r => r.id === option.value);
+                              if (!rule) return;
+                              Modal.confirm({
+                                title: "确认删除该解析规则？",
+                                content: `规则名称：${rule.templateName || rule.fingerprint}`,
+                                okText: "删除",
+                                okButtonProps: { danger: true },
+                                onOk: async () => {
+                                  try {
+                                    await fetch(`/api/mapping?id=${rule.id}`, { method: "DELETE" });
+                                    message.success("规则已删除");
+                                    if (selectedRuleId === rule.id) {
+                                      setSelectedRuleId("ai-detect");
+                                    }
+                                    fetchRules();
+                                  } catch { message.error("删除失败"); }
+                                }
+                              });
+                            }}
+                          />
+                        </div>
+                      );
+                    }}
+                  />
+                  {selectedRuleId && selectedRuleId !== "ai-detect" && (
+                    <Space style={{ marginTop: 8 }}>
+                      <Button 
+                        size="small" type="link"
+                        icon={<EditOutlined />}
+                        onClick={() => {
+                          const rule = rulesList.find(r => r.id === selectedRuleId);
+                          if (!rule) return;
+                          try {
+                            const parsed = typeof rule.mappings === 'string' ? JSON.parse(rule.mappings) : rule.mappings;
+                            setAiRule(parsed);
+                            setRuleModalOpen(true);
+                          } catch { message.error("规则格式解析失败"); }
+                        }}
+                      >编辑规则</Button>
+                      <Button 
+                        size="small" type="link"
+                        icon={<CopyOutlined />}
+                        onClick={async () => {
+                          const rule = rulesList.find(r => r.id === selectedRuleId);
+                          if (!rule) return;
+                          try {
+                            const mappings = typeof rule.mappings === 'string' ? JSON.parse(rule.mappings) : rule.mappings;
+                            await fetch("/api/mapping", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                fingerprint: `${rule.fingerprint}-copy-${Date.now()}`,
+                                mappings,
+                                templateName: `${rule.templateName || "规则"} (副本)`
+                              })
+                            });
+                            message.success("规则已复制");
+                            fetchRules();
+                          } catch { message.error("复制失败"); }
+                        }}
+                      >复制规则</Button>
+                    </Space>
+                  )}
+                </div>
+
+                <div style={{ textAlign: 'right' }}>
+                  <Space>
+                    <Button 
+                      onClick={handleManualConfigure}
+                      icon={<SettingOutlined />}
+                    >
+                      手动配置规则
+                    </Button>
+                    <Button 
+                      type="primary" 
+                      size="large"
+                      icon={selectedRuleId === "ai-detect" ? <RobotOutlined /> : <ThunderboltOutlined />}
+                      onClick={handleStartParse}
+                      style={{ 
+                        background: 'linear-gradient(90deg, #0fc6c2 0%, #08979c 100%)',
+                        borderColor: '#0fc6c2',
+                        height: 44,
+                        paddingInline: 32,
+                        fontWeight: 'bold',
+                        fontSize: 15
+                      }}
+                    >
+                      {selectedRuleId === "ai-detect" ? "🤖 AI 智能分析并生成规则" : "⚡ 使用所选规则开始解析"}
+                    </Button>
+                  </Space>
+                </div>
+              </div>
+            )}
+            
+            {step === "parsing" && (
+              <div style={{ marginTop: 24, padding: '16px 20px', backgroundColor: '#fafafa', borderRadius: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <Text strong style={{ color: '#0fc6c2' }}>{progress.label}</Text>
+                  <Text type="secondary">{progress.percent}%</Text>
+                </div>
+                <Progress 
+                  percent={progress.percent} 
+                  showInfo={false} 
+                  size={['100%', 10]} 
+                  status="active"
+                  strokeColor={{ from: '#0fc6c2', to: '#13c2c2' }}
+                />
+              </div>
+            )}
+
+            {step === "failed" && currentFile && (
+              <div style={{ marginTop: 20 }}>
+                <div style={{ 
+                  padding: '20px 24px', 
+                  backgroundColor: '#fff1f0', 
+                  border: '1px solid #ffccc7', 
+                  borderRadius: 12,
+                  marginBottom: 20
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+                    <CloseCircleOutlined style={{ color: '#ff4d4f', fontSize: 24, marginTop: 2 }} />
+                    <div>
+                      <h4 style={{ margin: 0, color: '#cf1322', fontSize: 16, fontWeight: 'bold' }}>解析文件失败</h4>
+                      <p style={{ margin: '8px 0 0 0', color: '#ff4d4f', fontSize: 14 }}>
+                        错误详情：{parseError || "系统解析引擎未匹配到任何订单行或大模型调用失败，请检查模型配置、文件规范或规则模板。"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <Card 
+                  size="small"
+                  title={<span style={{ fontWeight: 'bold' }}>📄 原始上传文件物理特征</span>}
+                  style={{ marginBottom: 20, borderRadius: 8 }}
+                >
+                  <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+                    <tbody>
+                      <tr style={{ borderBottom: '1px solid #f0f0f0' }}>
+                        <td style={{ padding: '8px 0', color: '#86909c', width: '20%' }}>文件名</td>
+                        <td style={{ padding: '8px 0', fontWeight: 'bold', color: '#1d2129' }}>{currentFile.name}</td>
+                      </tr>
+                      <tr style={{ borderBottom: '1px solid #f0f0f0' }}>
+                        <td style={{ padding: '8px 0', color: '#86909c' }}>文件大小</td>
+                        <td style={{ padding: '8px 0' }}>{(currentFile.size / 1024).toFixed(2)} KB</td>
+                      </tr>
+                      <tr>
+                        <td style={{ padding: '8px 0', color: '#86909c' }}>文件类型</td>
+                        <td style={{ padding: '8px 0' }}><Tag color="blue">{currentFile.name.split('.').pop()?.toUpperCase()}</Tag></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </Card>
+
+                <Space size="middle" wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
+                  <Button 
+                    onClick={() => {
+                      setStep("idle");
+                      setCurrentFile(null);
+                      setFileName("");
+                      setParseError("");
+                      setValidData([]);
+                      setErrors([]);
+                    }}
+                  >
+                    放弃并重新上传
+                  </Button>
+                  
+                  <Button 
+                    type="primary" 
+                    onClick={handleManualConfigure}
+                    style={{ backgroundColor: '#fa8c16', borderColor: '#fa8c16' }}
+                  >
+                    ⚙️ 手动配置规则模板
+                  </Button>
+
+                  <Button 
+                    type="primary"
+                    style={{ backgroundColor: '#0fc6c2', borderColor: '#0fc6c2' }}
+                    onClick={async () => {
+                      const chosenRule = rulesList.find(r => r.id === selectedRuleId);
+                      if (chosenRule) {
+                        const ruleConfig = JSON.parse(chosenRule.mappings);
+                        await executeParse(currentFile, ruleConfig);
+                      } else if (selectedRuleId === "ai-detect") {
+                        await handleFileSelect(currentFile);
+                      } else {
+                        message.error("请选择一个可用的解析规则");
+                      }
+                    }}
+                  >
+                    🔄 换用选中规则重新解析
+                  </Button>
+                </Space>
+              </div>
+            )}
+
+            {step !== "idle" && step !== "parsing" && step !== "failed" && fileName && validData.length > 0 && (
+              <div style={{ 
+                marginTop: 20, padding: '12px 20px', 
+                backgroundColor: '#e6fffb', border: '1px solid #87e8de', borderRadius: 8,
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+              }}>
+                <span>
+                  <CheckCircleOutlined style={{ color: '#0fc6c2', marginRight: 8, fontSize: 16 }} />
+                  已成功解析文件: <Text strong style={{ color: '#006d75' }}>{fileName}</Text>，共 <Text strong style={{ color: '#0fc6c2', fontSize: 16 }}>{validData.length}</Text> 条出库单 SKU 明细
+                </span>
+                <Button type="primary" size="small" onClick={() => setStep("preview")} style={{ backgroundColor: '#0fc6c2', borderColor: '#0fc6c2' }}>
+                  打开预览网格
+                </Button>
+              </div>
+            )}
+          </Card>
+        </Col>
+
+        {/* 右侧：字段提示 */}
+        <Col xs={24} lg={8}>
+          <Card 
+            title="📑 下单字段定义与规范" 
+            variant="borderless" 
+            style={{ borderRadius: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.05)' }}
+            size="small"
+          >
+            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ borderBottom: '1px solid #f0f0f0' }}>
+                  <th style={{ padding: '8px 0', textAlign: 'left', color: '#86909c' }}>字段名</th>
+                  <th style={{ padding: '8px 0', textAlign: 'center', color: '#86909c', width: 50 }}>必填</th>
+                  <th style={{ padding: '8px 0', textAlign: 'left', color: '#86909c' }}>业务说明</th>
+                </tr>
+              </thead>
+              <tbody>
+                {standardFields.map(f => (
+                  <tr key={f.key} style={{ borderBottom: '1px solid #f5f5f5' }}>
+                    <td style={{ padding: '6px 0', fontWeight: 500 }}>{f.label}</td>
+                    <td style={{ padding: '6px 0', textAlign: 'center' }}>
+                      {f.required ? 
+                        <Tag color="red" style={{ margin: 0, fontSize: 10 }}>是</Tag> : 
+                        <Tag style={{ margin: 0, fontSize: 10 }}>否</Tag>}
+                    </td>
+                    <td style={{ padding: '6px 0', color: '#86909c', fontSize: 12 }}>
+                      {f.key === 'externalCode' && '订单唯一编号，用于去重聚合'}
+                      {f.key === 'receiverStore' && '收货门店名称'}
+                      {f.key === 'receiverName' && '收件人姓名'}
+                      {f.key === 'receiverPhone' && '收货联系人手机/座机电话'}
+                      {f.key === 'receiverAddress' && '收货人完整详细地址'}
+                      {f.key === 'skuCode' && 'SKU 编码，用于区分出库商品'}
+                      {f.key === 'skuName' && 'SKU 名称，出库商品明细'}
+                      {f.key === 'quantity' && '发货件数，必须为正整数'}
+                      {f.key === 'skuSpec' && '物品规格型号描述'}
+                      {f.key === 'remark' && '其他附言备注信息'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </Col>
+      </Row>
+
+      {/* 预览与纠错 Modal */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 18, fontWeight: 'bold' }}>
+              {step === "submitting" ? "⏳ 批量运单正在保存入库..." : 
+               step === "done" ? "✅ 出库单提交成功" : "📊 出库运单导入预览与行内实时纠错"}
+            </span>
+            {step === "preview" && fileName && (
+              <Tag color="processing">{fileName}</Tag>
+            )}
+          </div>
+        }
+        open={step === "preview" || step === "submitting" || step === "done"}
+        onCancel={() => {
+          if (step === "submitting") return;
+          setStep("idle");
+        }}
+        width={1400}
+        mask={{ closable: false }}
+        keyboard={step !== "submitting"}
+        destroyOnHidden={false}
+        styles={{ body: { maxHeight: '72vh', overflow: 'auto' } }}
+        footer={
+          step === "done" ? (
+            <Button 
+              type="primary" 
+              onClick={() => { setStep("idle"); setValidData([]); setErrors([]); setFileName(""); setSubmitResult(null); fetchHistory(); }}
+              style={{ backgroundColor: '#0fc6c2', borderColor: '#0fc6c2' }}
+            >
+              关闭预览并返回首页
+            </Button>
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                {realErrors.length > 0 && (
+                  <Text type="danger" style={{ fontWeight: 'bold' }}>⚠ 当前仍有 {realErrors.length} 处物理校验错误，请根据表格内高亮提示修正后再提交下单</Text>
+                )}
+              </div>
+              <Space>
+                <Button onClick={() => setStep("idle")} disabled={step === "submitting"}>
+                  取消
+                </Button>
+                <Button onClick={exportExcel} disabled={step === "submitting"}>
+                  导出 Excel
+                </Button>
+                <Button 
+                  type="primary" 
+                  onClick={handleSubmit} 
+                  loading={step === "submitting"}
+                  disabled={realErrors.length > 0 || validData.length === 0}
+                  size="large"
+                  style={{ backgroundColor: '#0fc6c2', borderColor: '#0fc6c2' }}
+                >
+                  {realErrors.length > 0 ? `修正 ${realErrors.length} 处错误后提交` : "✅ 确认提交下单"}
+                </Button>
+              </Space>
+            </div>
+          )
+        }
+      >
+        {step === "submitting" && (
+          <div style={{ padding: '60px 0', textAlign: 'center' }}>
+            <Progress type="circle" percent={progress.percent} size={120} strokeColor="#0fc6c2" />
+            <h3 style={{ marginTop: 20, color: '#333' }}>{progress.label}</h3>
+            <Text type="secondary">
+              总体导入进度: {progress.percent}% · 已解析完成 {progress.current}/{progress.total} 行运单 SKU
+            </Text>
+          </div>
+        )}
+        
+        {step === "done" && (
+          <div style={{ padding: '40px 0', textAlign: 'center' }}>
+            <CheckCircleOutlined style={{ fontSize: 72, color: '#0fc6c2' }} />
+            <h2 style={{ marginTop: 20, color: '#333' }}>批量出库运单提交入库成功！</h2>
+            <div style={{
+              margin: '20px auto', padding: '16px 32px',
+              backgroundColor: '#e6fffb', border: '1px solid #87e8de',
+              borderRadius: 8, display: 'inline-block', textAlign: 'left',
+            }}>
+              <p style={{ margin: '4px 0', fontSize: 15 }}>
+                ✅ 成功写入数据库：<Text strong style={{ fontSize: 18, color: '#0fc6c2' }}>{submitResult?.success ?? 0}</Text> 条记录
+              </p>
+              {(submitResult?.skipped ?? 0) > 0 && (
+                <p style={{ margin: '4px 0', fontSize: 15 }}>
+                  ⚠️ 跳过数据库已存在外部编码：<Text strong style={{ fontSize: 18, color: '#faad14' }}>{submitResult?.skipped}</Text> 条
+                </p>
+              )}
+              <p style={{ margin: '4px 0', fontSize: 15 }}>
+                📦 同批次总明细：<Text strong>{submitResult?.total ?? 0}</Text> 条
+              </p>
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <Text type="secondary">运单已持久化至 Neon 云端 PostgreSQL 数据库关系表中。</Text>
+            </div>
+          </div>
+        )}
+
+        {step === "preview" && validData.length > 0 && (
+          <>
+            <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Space>
+                <Tag color="cyan">当前共 {validData.length} 行</Tag>
+                {realErrors.length > 0 && (
+                  <Tag color="error">含有错误的行数: {new Set(realErrors.map(e => e.row)).size} 行</Tag>
+                )}
+              </Space>
+              {realErrors.length > 0 && (
+                <Button 
+                  type="primary" 
+                  danger 
+                  icon={<DeleteOutlined />}
+                  onClick={() => {
+                    const errorRowIndexes = new Set(realErrors.map(e => e.row - 1));
+                    const cleanedData = validData.filter((_, idx) => !errorRowIndexes.has(idx));
+                    handleDataChange(cleanedData);
+                    message.success(`已删除所有含有物理校验错误的行数据`);
+                  }}
+                >
+                  一键删除所有不合规行
+                </Button>
+              )}
+            </div>
+            <DataGrid 
+              data={validData} 
+              errors={errors}
+              onDataChange={handleDataChange}
+              onRemoveRow={(idx) => { 
+                const n = [...validData]; 
+                n.splice(idx, 1); 
+                handleDataChange(n); 
+              }}
+              onAddRow={() => { 
+                const emptyRow: any = {};
+                standardFields.forEach(f => { emptyRow[f.key] = ""; });
+                handleDataChange([...validData, emptyRow]); 
+              }}
+            />
+            
+            {realErrors.length > 0 && (
+              <div style={{ 
+                marginTop: 16, 
+                backgroundColor: '#fff2f0', 
+                border: '1px solid #ffccc7', 
+                borderRadius: 8, 
+                padding: '16px 20px' 
+              }}>
+                <div style={{ color: '#cf1322', fontWeight: 'bold', fontSize: 14, marginBottom: 8 }}>
+                  ❌ 行内异常与物理约束报错汇总 ({realErrors.length} 处)
+                </div>
+                <Row gutter={16}>
+                  <Col span={12}>
+                    {col1Errors.map((e, i) => (
+                      <div key={i} style={{ color: '#cf1322', lineHeight: '24px', fontSize: 13 }}>
+                        • 第 {e.row} 行，[{e.fieldLabel}]：{e.message}
+                      </div>
+                    ))}
+                  </Col>
+                  <Col span={12}>
+                    {col2Errors.map((e, i) => (
+                      <div key={i} style={{ color: '#cf1322', lineHeight: '24px', fontSize: 13 }}>
+                        • 第 {e.row} 行，[{e.fieldLabel}]：{e.message}
+                      </div>
+                    ))}
+                  </Col>
+                </Row>
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
+
+      {/* 已导入运单列表 */}
+      <Card
+        title={<span>📦 模块五：已导入历史出库运单列表</span>}
+        variant="borderless"
+        style={{ borderRadius: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.05)' }}
+        extra={
+          <Space wrap>
+            <Input
+              placeholder="搜索外部编码"
+              prefix={<SearchOutlined />}
+              size="small"
+              style={{ width: 140 }}
+              value={searchCode}
+              onChange={e => setSearchCode(e.target.value)}
+              onPressEnter={() => fetchHistory(1)}
+            />
+            <Input
+              placeholder="搜索收件人"
+              prefix={<SearchOutlined />}
+              size="small"
+              style={{ width: 140 }}
+              value={searchName}
+              onChange={e => setSearchName(e.target.value)}
+              onPressEnter={() => fetchHistory(1)}
+            />
+            <DatePicker.RangePicker
+              size="small"
+              style={{ width: 240 }}
+              value={searchDateRange as any}
+              onChange={(dates) => setSearchDateRange(dates as [Dayjs | null, Dayjs | null] | null)}
+              placeholder={['开始日期', '结束日期']}
+              allowClear
+            />
+            <Button size="small" type="primary" onClick={() => fetchHistory(1)} style={{ backgroundColor: '#0fc6c2', borderColor: '#0fc6c2' }}>
+              搜索
+            </Button>
+            <Button size="small" icon={<ReloadOutlined />} onClick={() => { 
+              setSearchCode(""); 
+              setSearchName(""); 
+              setSearchDateRange(null);
+              fetchHistory(1, "", 'clear'); 
+            }}>
+              重置
+            </Button>
+          </Space>
+        }
+      >
+        <Table
+          dataSource={historyItems.map(item => ({ ...item, key: item.id }))}
+          loading={historyLoading}
+          pagination={{ 
+            current: historyPage, 
+            total: historyTotal, 
+            pageSize: 20, 
+            onChange: (p: number) => fetchHistory(p),
+            showTotal: (total) => `共 ${total} 条记录`,
+            showSizeChanger: false,
+          }}
+          size="middle"
+          scroll={{ x: 1400 }}
+          columns={historyColumns}
+          locale={{ emptyText: <Empty description="暂无导入记录，请在上方上传出库单文件" /> }}
+        />
+      </Card>
+
+      {ruleModalOpen && (
+        <MappingModal
+          isOpen={ruleModalOpen}
+          file={currentFile}
+          initialRule={aiRule}
+          sourceColumns={fileColumns}
+          onConfirm={handleRuleModalConfirm}
+          onCancel={() => {
+            setRuleModalOpen(false);
+            setStep("idle");
+          }}
+        />
+      )}
+    </Content>
+  );
+}

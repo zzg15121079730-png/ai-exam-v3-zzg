@@ -148,6 +148,101 @@ exports.Prisma.MappingRuleScalarFieldEnum = {
   updatedAt: 'updatedAt'
 };
 
+exports.Prisma.WaybillSnapshotScalarFieldEnum = {
+  id: 'id',
+  externalCode: 'externalCode',
+  receiverStore: 'receiverStore',
+  receiverName: 'receiverName',
+  receiverPhone: 'receiverPhone',
+  receiverAddress: 'receiverAddress',
+  skuCode: 'skuCode',
+  skuName: 'skuName',
+  quantity: 'quantity',
+  amount: 'amount',
+  syncTime: 'syncTime'
+};
+
+exports.Prisma.ScanRecordScalarFieldEnum = {
+  id: 'id',
+  waybillId: 'waybillId',
+  skuCode: 'skuCode',
+  skuName: 'skuName',
+  quantity: 'quantity',
+  operator: 'operator',
+  scanTime: 'scanTime',
+  result: 'result',
+  qcStatus: 'qcStatus',
+  ruleId: 'ruleId',
+  ticketId: 'ticketId',
+  remark: 'remark'
+};
+
+exports.Prisma.QcRuleScalarFieldEnum = {
+  id: 'id',
+  ruleName: 'ruleName',
+  conditionType: 'conditionType',
+  threshold: 'threshold',
+  severity: 'severity',
+  autoTicket: 'autoTicket',
+  initApprovalLevel: 'initApprovalLevel',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+};
+
+exports.Prisma.ExceptionTicketScalarFieldEnum = {
+  id: 'id',
+  waybillId: 'waybillId',
+  source: 'source',
+  type: 'type',
+  status: 'status',
+  submitter: 'submitter',
+  submitTime: 'submitTime',
+  resubmitCount: 'resubmitCount',
+  version: 'version',
+  description: 'description',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+};
+
+exports.Prisma.ApprovalRecordScalarFieldEnum = {
+  id: 'id',
+  ticketId: 'ticketId',
+  approver: 'approver',
+  level: 'level',
+  opinion: 'opinion',
+  result: 'result',
+  actionTime: 'actionTime'
+};
+
+exports.Prisma.PayoutRecordScalarFieldEnum = {
+  id: 'id',
+  ticketId: 'ticketId',
+  direction: 'direction',
+  amount: 'amount',
+  status: 'status',
+  accountingMethod: 'accountingMethod',
+  createdAt: 'createdAt'
+};
+
+exports.Prisma.InventoryRecordScalarFieldEnum = {
+  id: 'id',
+  ticketId: 'ticketId',
+  skuCode: 'skuCode',
+  changeQty: 'changeQty',
+  type: 'type',
+  createdAt: 'createdAt'
+};
+
+exports.Prisma.ApiSyncLogScalarFieldEnum = {
+  id: 'id',
+  apiName: 'apiName',
+  requestParams: 'requestParams',
+  responseContent: 'responseContent',
+  success: 'success',
+  latency: 'latency',
+  createdAt: 'createdAt'
+};
+
 exports.Prisma.SortOrder = {
   asc: 'asc',
   desc: 'desc'
@@ -166,7 +261,15 @@ exports.Prisma.NullsOrder = {
 
 exports.Prisma.ModelName = {
   Waybill: 'Waybill',
-  MappingRule: 'MappingRule'
+  MappingRule: 'MappingRule',
+  WaybillSnapshot: 'WaybillSnapshot',
+  ScanRecord: 'ScanRecord',
+  QcRule: 'QcRule',
+  ExceptionTicket: 'ExceptionTicket',
+  ApprovalRecord: 'ApprovalRecord',
+  PayoutRecord: 'PayoutRecord',
+  InventoryRecord: 'InventoryRecord',
+  ApiSyncLog: 'ApiSyncLog'
 };
 
 /**

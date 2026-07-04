@@ -37,3 +37,137 @@ model MappingRule {
 
   @@map("mapping_rules")
 }
+
+// V3 Models:
+
+model WaybillSnapshot {
+  id              String            @id @map("id") // Uses waybill's original ID
+  externalCode    String?           @map("external_code")
+  receiverStore   String?           @map("receiver_store")
+  receiverName    String?           @map("receiver_name")
+  receiverPhone   String?           @map("receiver_phone")
+  receiverAddress String?           @map("receiver_address")
+  skuCode         String?           @map("sku_code")
+  skuName         String?           @map("sku_name")
+  quantity        Int?
+  amount          Decimal           @db.Decimal(10, 2) @map("amount") @default(0.0) // 运单货值金额
+  syncTime        DateTime          @default(now()) @map("sync_time")
+  
+  tickets         ExceptionTicket[]
+  scanRecords     ScanRecord[]
+
+  @@map("waybill_snapshots")
+}
+
+model ScanRecord {
+  id           String          @id @default(uuid())
+  waybillId    String          @map("waybill_id")
+  skuCode      String          @map("sku_code")
+  skuName      String          @map("sku_name")
+  quantity     Int             @default(0)
+  operator     String
+  scanTime     DateTime        @default(now()) @map("scan_time")
+  result       String          // "PASSED" | "ABNORMAL"
+  qcStatus     String          @default("NONE") @map("qc_status") // "NONE" | "HOLD" | "RELEASED" | "RETURNED"
+  ruleId       String?         @map("rule_id")
+  ticketId     String?         @map("ticket_id")
+  remark       String?
+
+  waybill      WaybillSnapshot @relation(fields: [waybillId], references: [id])
+  ticket       ExceptionTicket? @relation(fields: [ticketId], references: [id])
+  rule         QcRule?         @relation(fields: [ruleId], references: [id])
+
+  @@map("scan_records")
+}
+
+model QcRule {
+  id                 String       @id @default(uuid())
+  ruleName           String       @map("rule_name")
+  conditionType      String       @map("condition_type") // "QTY_DIFF" | "DAMAGE" | "SPEC" | "LABEL"
+  threshold          String       // JSON string of conditions
+  severity           String       // "LOW" | "MEDIUM" | "HIGH"
+  autoTicket         Boolean      @default(true) @map("auto_ticket")
+  initApprovalLevel  Int          @default(1) @map("init_approval_level")
+  createdAt          DateTime     @default(now()) @map("created_at")
+  updatedAt          DateTime     @updatedAt @map("updated_at")
+
+  scanRecords        ScanRecord[]
+
+  @@map("qc_rules")
+}
+
+model ExceptionTicket {
+  id             String            @id @default(uuid())
+  waybillId      String            @map("waybill_id")
+  source         String            // "SCAN_TRIGGER" | "MANUAL_REPORT"
+  type           String            // "LOGISTICS_LOSS" | "LOGISTICS_DAMAGE" | "LOGISTICS_REJECT" | "LOGISTICS_TIMEOUT" | "LOGISTICS_ADDR_ERR" | "QC_QTY_DIFF" | "QC_DAMAGE" | "QC_SPEC_ERR" | "QC_LABEL_ERR" | "QC_BATCH_ERR"
+  status         String            @default("PENDING_APPROVAL") // "PENDING_APPROVAL", "APPROVAL_L1", "APPROVAL_L2", "EXECUTING", "COMPLETED", "CLOSED"
+  submitter      String
+  submitTime     DateTime          @default(now()) @map("submit_time")
+  resubmitCount  Int               @default(0) @map("resubmit_count")
+  version        Int               @default(1) // For optimistic locking
+  description    String?
+  createdAt      DateTime          @default(now()) @map("created_at")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  waybill        WaybillSnapshot   @relation(fields: [waybillId], references: [id])
+  scanRecords    ScanRecord[]
+  approvals      ApprovalRecord[]
+  payouts        PayoutRecord[]
+  inventoryLogs  InventoryRecord[]
+
+  @@map("exception_tickets")
+}
+
+model ApprovalRecord {
+  id          String          @id @default(uuid())
+  ticketId    String          @map("ticket_id")
+  approver    String
+  level       Int             // 1 | 2
+  opinion     String?
+  result      String          // "APPROVED" | "REJECTED"
+  actionTime  DateTime        @default(now()) @map("action_time")
+
+  ticket      ExceptionTicket @relation(fields: [ticketId], references: [id])
+
+  @@map("approval_records")
+}
+
+model PayoutRecord {
+  id               String          @id @default(uuid())
+  ticketId         String          @map("ticket_id")
+  direction        String          // "COMPENSATE_CUSTOMER" | "RECOVERY_SUPPLIER"
+  amount           Decimal         @db.Decimal(10, 2)
+  status           String          @default("PENDING") // "PENDING" | "PAID" | "FAILED"
+  accountingMethod String?         @map("accounting_method")
+  createdAt        DateTime        @default(now()) @map("created_at")
+
+  ticket           ExceptionTicket @relation(fields: [ticketId], references: [id])
+
+  @@map("payout_records")
+}
+
+model InventoryRecord {
+  id          String          @id @default(uuid())
+  ticketId    String?         @map("ticket_id")
+  skuCode     String          @map("sku_code")
+  changeQty   Int             @map("change_qty")
+  type        String          // "QC_HOLD_LOCK" | "QC_HOLD_UNLOCK" | "RETURN_TO_SUPPLIER" | "RE_SHIPPING_DEDUCT" | "RETURNED_TO_STOCK"
+  createdAt   DateTime        @default(now()) @map("created_at")
+
+  ticket      ExceptionTicket? @relation(fields: [ticketId], references: [id])
+
+  @@map("inventory_records")
+}
+
+model ApiSyncLog {
+  id             String   @id @default(uuid())
+  apiName        String   @map("api_name")
+  requestParams  String   @map("request_params") // JSON string
+  responseContent String  @map("response_content") // JSON string
+  success        Boolean
+  latency        Int
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@map("api_sync_logs")
+}
