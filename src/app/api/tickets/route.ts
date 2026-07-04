@@ -14,6 +14,7 @@ export async function GET(request: Request) {
     const pageSize = parseInt(searchParams.get("pageSize") || "20");
     const userRole = searchParams.get("role") || "";
     const userOrg = searchParams.get("org") || "";
+    const lean = searchParams.get("lean") === "true"; // 精简模式：不加载 scanRecords，供大盘统计使用
 
     const whereClause: any = {};
     if (waybillId) {
@@ -42,7 +43,9 @@ export async function GET(request: Request) {
         take: pageSize,
         include: {
           waybill: true,
-          scanRecords: true,
+          // lean 模式下跳过 scanRecords 的 N+1 关联，供大盘快速统计使用
+          scanRecords: lean ? false : true,
+          _count: lean ? { select: { scanRecords: true } } : false,
         }
       }),
     ]);

@@ -43,11 +43,12 @@ export default function Dashboard() {
       const saved = localStorage.getItem("v3-demo-user");
       const user = saved ? JSON.parse(saved) : { role: "OPERATOR", org: "" };
 
-      // 1. 获取工单数据计算统计指标
+      // 1. 获取工单数据计算统计指标（lean=true 避免加载每条工单的 scanRecords，大幅优化性能）
       const params = new URLSearchParams({
         pageSize: "1000",
         role: user.role,
-        org: user.org || ""
+        org: user.org || "",
+        lean: "true",
       });
       const res = await fetch(`/api/tickets?${params.toString()}`);
       const json = await res.json();
@@ -72,9 +73,10 @@ export default function Dashboard() {
           if (t.status === "COMPLETED") {
             comp++;
           }
-          t.scanRecords?.forEach((s: any) => {
-            if (s.qcStatus === "HOLD") hold++;
-          });
+          // lean 模式使用 _count.scanRecords 来估算暂扣数量
+          if (t._count?.scanRecords > 0 && t.type?.startsWith("QC_")) {
+            hold++;
+          }
           
           // 模拟赔付计算
           const amt = Number(t.waybill?.amount) || 120.00;
