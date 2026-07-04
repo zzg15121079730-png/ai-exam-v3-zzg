@@ -78,6 +78,13 @@ export default function SyncMonitor() {
 
   const columns = [
     {
+      title: "Request ID (调用链追踪)",
+      dataIndex: "requestId",
+      key: "requestId",
+      width: 220,
+      render: (text: string) => text ? <code style={{ fontSize: 11, color: "#fa8c16" }}>{text}</code> : <span style={{ color: "#bfbfbf" }}>本地历史/系统预填充</span>
+    },
+    {
       title: "同步时间",
       dataIndex: "createdAt",
       key: "createdAt",
@@ -88,7 +95,7 @@ export default function SyncMonitor() {
       title: "调用的 API 端点",
       dataIndex: "apiName",
       key: "apiName",
-      width: 280,
+      width: 260,
       render: (text: string) => <code style={{ color: "#c41d7f" }}>{text}</code>
     },
     {

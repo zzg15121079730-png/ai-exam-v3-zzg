@@ -161,13 +161,14 @@ model InventoryRecord {
 }
 
 model ApiSyncLog {
-  id             String   @id @default(uuid())
-  apiName        String   @map("api_name")
-  requestParams  String   @map("request_params") // JSON string
-  responseContent String  @map("response_content") // JSON string
-  success        Boolean
-  latency        Int
-  createdAt      DateTime @default(now()) @map("created_at")
+  id              String   @id @default(uuid())
+  requestId       String?  @map("request_id")
+  apiName         String   @map("api_name")
+  requestParams   String   @map("request_params") // JSON string
+  responseContent String   @map("response_content") // JSON string
+  success         Boolean
+  latency         Int
+  createdAt       DateTime @default(now()) @map("created_at")
 
   @@map("api_sync_logs")
 }

@@ -1,36 +1,120 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 运单全生命周期异常管理系统 V3 (品控拦截与分级审批系统)
 
-## Getting Started
+本系统是基于 **独立部署、独立数据库** 架构开发的 V3 异常管理平台，与 V2 系统（AI 录单系统）解耦，全面覆盖运单自仓库扫描品控到在途异常上报、多级审批扭转及下游库存/财务执行联动的全生命周期。
 
-First, run the development server:
+---
 
+## 🔌 核心交付章节：系统间接口文档 (V3 ➔ V2)
+
+为满足多微服务体系下的跨系统交互一致性与容灾高可用，V3 系统通过标准 HTTP 接口与 V2 系统交互。以下为接口契约、鉴权与高可用防护方案：
+
+### 1. 接口列表与协议契约
+
+#### ① 获取 V2 运单详情与明细
+* **接口端点**：`GET /api/v2/mock/waybills/:id`
+* **协议类型**：HTTP/1.1 RESTful JSON
+* **请求入参**：
+  * `id` (Path 变量, String)：V2 真实运单号（例如 `wb-001`）
+* **响应出参**：
+  ```json
+  {
+    "success": true,
+    "data": {
+      "id": "wb-001",
+      "senderName": "极速商户A",
+      "receiverStore": "上海闵行莘庄店",
+      "status": "IN_TRANSIT",
+      "amount": 320.00,
+      "items": [
+        {
+          "skuCode": "sku-iph15",
+          "skuName": "iPhone 15 Pro Max 256G",
+          "quantity": 2,
+          "price": 8999.00
+        }
+      ]
+    }
+  }
+  ```
+
+#### ② 校验 SKU 归属关系
+* **接口端点**：`POST /api/v2/mock/waybills/validate-sku`
+* **协议类型**：HTTP/1.1 RESTful JSON
+* **请求入参**：
+  * Body (JSON)：
+    ```json
+    {
+      "waybillId": "wb-001",
+      "skuCode": "sku-iph15"
+    }
+    ```
+* **响应出参**：
+  ```json
+  {
+    "success": true,
+    "valid": true,
+    "message": "SKU 校验通过"
+  }
+  ```
+
+---
+
+### 2. 安全鉴权机制 (Authorization)
+为了防止接口被外部非法调用，所有 V3 ➔ V2 的跨系统 HTTP 通讯均在 Header 中强制携带安全密钥：
+* **Header 名称**：`Authorization`
+* **Header 格式**：`Bearer v3_to_v2_secure_token_123456`
+* **校验规则**：V2 网关层拦截请求，若 Authorization 缺失或不匹配，直接返回 `401 Unauthorized`。
+
+---
+
+### 3. 超时控制与重试策略 (Timeout & Retry)
+* **最大超时时间**：统一设置为 **`3000 毫秒`**。若 3 秒内未响应，强行中断请求，防止同步阻塞压垮 V3 服务。
+* **重试策略**：针对非业务错误（如网络瞬断、TCP 握手超时），系统自动发起 **1次** 重新请求。
+* **幂等性保障**：每次请求生成全局唯一的 `Request ID`，并在请求头中携带 `x-retry-uuid: <uuid>`。V2 系统利用该 Header 执行接口层去重，保证即使在重试时也不会导致库存二次变动或扣款。
+
+---
+
+### 4. V2 系统下线时的降级容灾方案 (Fallback)
+* **检测机制**：当 V3 请求 V2 返回 5xx 错误、网络连接超时或网关熔断时，判定 V2 暂时不可用。
+* **降级动作**：
+  * **数据读取降级**：V3 自动切换为 **“离线快照模式”**，从本地 V3 数据库中读取历史缓存的 `WaybillSnapshot` 数据用于页面加载与校验，确保上报和扫描业务不停机。
+  * **一致性标识**：在前端详情页底部，系统将自动点亮黄色的降级警告徽标：`“⚠️ 数据源：本地快照（缓存于 2026-07-04 12:00）”`，明确告知操作人员当前非实时数据。
+  * **自动恢复机制**：V3 采用动态健康探测。下一次接口请求成功时，系统自动解除降级标识，重新拉取 V2 最新数据并覆盖本地快照，无需人工介入手工重启。
+
+---
+
+## ⚙️ 快速启动指南
+
+### 1. 依赖安装与数据库构建
+请确保本地已配置 Node.js 环境及 Neon DB 环境变量，然后运行：
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# 安装项目依赖
+npm install
+
+# 推送数据库 schema 并生成 Prisma 客户端
+npx prisma db push
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 2. 规模化数据生成与测试
+本系统提供高保真本地测试套件，可直接执行：
+```bash
+# 生成 220 条多状态、多维度的 V3 异常工单及审计流水
+node scripts/seed-v3.js
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+# 运行高并发悲观锁与乐观锁防冲突测试
+node scripts/test-concurrency.js
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 3. 启动开发服务器
+```bash
+npm run dev
+```
+启动后访问 `http://localhost:3000` 即可登入运单生命周期大盘。
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## 📂 附加交付文件索引
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+为完全吻合考试提交规程，请务必连同以下文档一并打包归档：
+1. **《需求理解与假设说明》文档**：[需求理解与假设说明.md](file:///e:/ai-exam-demo/需求理解与假设说明.md)（已包含分级金额阈值、时效等全部 9 项核心假设参数及业务成本分析）。
+2. **系统同步与故障监控**：直接在系统顶部点击 **“🔌 仿真监控”**，或访问 `/monitor`，可一键进行 V2 故障注入仿真，以实机验证上述降级缓存设计。

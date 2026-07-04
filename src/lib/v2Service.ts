@@ -84,6 +84,7 @@ export class V2Service {
     try {
       await prisma.apiSyncLog.create({
         data: {
+          requestId: requestUuid,
           apiName: `GET /api/v2/mock/waybills/${waybillId}`,
           requestParams: JSON.stringify({ waybillId, requestUuid }),
           responseContent: responseText.slice(0, 1000) || (lastError ? lastError.message : "无返回"),
@@ -216,6 +217,7 @@ export class V2Service {
     try {
       await prisma.apiSyncLog.create({
         data: {
+          requestId: requestUuid,
           apiName: `POST /api/v2/mock/waybills/validate-sku`,
           requestParams: JSON.stringify({ waybillId, skuCode, requestUuid }),
           responseContent: responseText.slice(0, 1000) || "无返回",

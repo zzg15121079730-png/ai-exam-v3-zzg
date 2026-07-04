@@ -235,6 +235,7 @@ exports.Prisma.InventoryRecordScalarFieldEnum = {
 
 exports.Prisma.ApiSyncLogScalarFieldEnum = {
   id: 'id',
+  requestId: 'requestId',
   apiName: 'apiName',
   requestParams: 'requestParams',
   responseContent: 'responseContent',

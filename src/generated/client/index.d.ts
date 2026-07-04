@@ -11011,6 +11011,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMinAggregateOutputType = {
     id: string | null
+    requestId: string | null
     apiName: string | null
     requestParams: string | null
     responseContent: string | null
@@ -11021,6 +11022,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMaxAggregateOutputType = {
     id: string | null
+    requestId: string | null
     apiName: string | null
     requestParams: string | null
     responseContent: string | null
@@ -11031,6 +11033,7 @@ export namespace Prisma {
 
   export type ApiSyncLogCountAggregateOutputType = {
     id: number
+    requestId: number
     apiName: number
     requestParams: number
     responseContent: number
@@ -11051,6 +11054,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMinAggregateInputType = {
     id?: true
+    requestId?: true
     apiName?: true
     requestParams?: true
     responseContent?: true
@@ -11061,6 +11065,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMaxAggregateInputType = {
     id?: true
+    requestId?: true
     apiName?: true
     requestParams?: true
     responseContent?: true
@@ -11071,6 +11076,7 @@ export namespace Prisma {
 
   export type ApiSyncLogCountAggregateInputType = {
     id?: true
+    requestId?: true
     apiName?: true
     requestParams?: true
     responseContent?: true
@@ -11168,6 +11174,7 @@ export namespace Prisma {
 
   export type ApiSyncLogGroupByOutputType = {
     id: string
+    requestId: string | null
     apiName: string
     requestParams: string
     responseContent: string
@@ -11197,6 +11204,7 @@ export namespace Prisma {
 
   export type ApiSyncLogSelect<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
     id?: boolean
+    requestId?: boolean
     apiName?: boolean
     requestParams?: boolean
     responseContent?: boolean
@@ -11207,6 +11215,7 @@ export namespace Prisma {
 
   export type ApiSyncLogSelectCreateManyAndReturn<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetSelect<{
     id?: boolean
+    requestId?: boolean
     apiName?: boolean
     requestParams?: boolean
     responseContent?: boolean
@@ -11217,6 +11226,7 @@ export namespace Prisma {
 
   export type ApiSyncLogSelectScalar = {
     id?: boolean
+    requestId?: boolean
     apiName?: boolean
     requestParams?: boolean
     responseContent?: boolean
@@ -11231,6 +11241,7 @@ export namespace Prisma {
     objects: {}
     scalars: $Extensions.GetPayloadResult<{
       id: string
+      requestId: string | null
       apiName: string
       requestParams: string
       responseContent: string
@@ -11631,6 +11642,7 @@ export namespace Prisma {
    */ 
   interface ApiSyncLogFieldRefs {
     readonly id: FieldRef<"ApiSyncLog", 'String'>
+    readonly requestId: FieldRef<"ApiSyncLog", 'String'>
     readonly apiName: FieldRef<"ApiSyncLog", 'String'>
     readonly requestParams: FieldRef<"ApiSyncLog", 'String'>
     readonly responseContent: FieldRef<"ApiSyncLog", 'String'>
@@ -12079,6 +12091,7 @@ export namespace Prisma {
 
   export const ApiSyncLogScalarFieldEnum: {
     id: 'id',
+    requestId: 'requestId',
     apiName: 'apiName',
     requestParams: 'requestParams',
     responseContent: 'responseContent',
@@ -12925,6 +12938,7 @@ export namespace Prisma {
     OR?: ApiSyncLogWhereInput[]
     NOT?: ApiSyncLogWhereInput | ApiSyncLogWhereInput[]
     id?: StringFilter<"ApiSyncLog"> | string
+    requestId?: StringNullableFilter<"ApiSyncLog"> | string | null
     apiName?: StringFilter<"ApiSyncLog"> | string
     requestParams?: StringFilter<"ApiSyncLog"> | string
     responseContent?: StringFilter<"ApiSyncLog"> | string
@@ -12935,6 +12949,7 @@ export namespace Prisma {
 
   export type ApiSyncLogOrderByWithRelationInput = {
     id?: SortOrder
+    requestId?: SortOrderInput | SortOrder
     apiName?: SortOrder
     requestParams?: SortOrder
     responseContent?: SortOrder
@@ -12948,6 +12963,7 @@ export namespace Prisma {
     AND?: ApiSyncLogWhereInput | ApiSyncLogWhereInput[]
     OR?: ApiSyncLogWhereInput[]
     NOT?: ApiSyncLogWhereInput | ApiSyncLogWhereInput[]
+    requestId?: StringNullableFilter<"ApiSyncLog"> | string | null
     apiName?: StringFilter<"ApiSyncLog"> | string
     requestParams?: StringFilter<"ApiSyncLog"> | string
     responseContent?: StringFilter<"ApiSyncLog"> | string
@@ -12958,6 +12974,7 @@ export namespace Prisma {
 
   export type ApiSyncLogOrderByWithAggregationInput = {
     id?: SortOrder
+    requestId?: SortOrderInput | SortOrder
     apiName?: SortOrder
     requestParams?: SortOrder
     responseContent?: SortOrder
@@ -12976,6 +12993,7 @@ export namespace Prisma {
     OR?: ApiSyncLogScalarWhereWithAggregatesInput[]
     NOT?: ApiSyncLogScalarWhereWithAggregatesInput | ApiSyncLogScalarWhereWithAggregatesInput[]
     id?: StringWithAggregatesFilter<"ApiSyncLog"> | string
+    requestId?: StringNullableWithAggregatesFilter<"ApiSyncLog"> | string | null
     apiName?: StringWithAggregatesFilter<"ApiSyncLog"> | string
     requestParams?: StringWithAggregatesFilter<"ApiSyncLog"> | string
     responseContent?: StringWithAggregatesFilter<"ApiSyncLog"> | string
@@ -13784,6 +13802,7 @@ export namespace Prisma {
 
   export type ApiSyncLogCreateInput = {
     id?: string
+    requestId?: string | null
     apiName: string
     requestParams: string
     responseContent: string
@@ -13794,6 +13813,7 @@ export namespace Prisma {
 
   export type ApiSyncLogUncheckedCreateInput = {
     id?: string
+    requestId?: string | null
     apiName: string
     requestParams: string
     responseContent: string
@@ -13804,6 +13824,7 @@ export namespace Prisma {
 
   export type ApiSyncLogUpdateInput = {
     id?: StringFieldUpdateOperationsInput | string
+    requestId?: NullableStringFieldUpdateOperationsInput | string | null
     apiName?: StringFieldUpdateOperationsInput | string
     requestParams?: StringFieldUpdateOperationsInput | string
     responseContent?: StringFieldUpdateOperationsInput | string
@@ -13814,6 +13835,7 @@ export namespace Prisma {
 
   export type ApiSyncLogUncheckedUpdateInput = {
     id?: StringFieldUpdateOperationsInput | string
+    requestId?: NullableStringFieldUpdateOperationsInput | string | null
     apiName?: StringFieldUpdateOperationsInput | string
     requestParams?: StringFieldUpdateOperationsInput | string
     responseContent?: StringFieldUpdateOperationsInput | string
@@ -13824,6 +13846,7 @@ export namespace Prisma {
 
   export type ApiSyncLogCreateManyInput = {
     id?: string
+    requestId?: string | null
     apiName: string
     requestParams: string
     responseContent: string
@@ -13834,6 +13857,7 @@ export namespace Prisma {
 
   export type ApiSyncLogUpdateManyMutationInput = {
     id?: StringFieldUpdateOperationsInput | string
+    requestId?: NullableStringFieldUpdateOperationsInput | string | null
     apiName?: StringFieldUpdateOperationsInput | string
     requestParams?: StringFieldUpdateOperationsInput | string
     responseContent?: StringFieldUpdateOperationsInput | string
@@ -13844,6 +13868,7 @@ export namespace Prisma {
 
   export type ApiSyncLogUncheckedUpdateManyInput = {
     id?: StringFieldUpdateOperationsInput | string
+    requestId?: NullableStringFieldUpdateOperationsInput | string | null
     apiName?: StringFieldUpdateOperationsInput | string
     requestParams?: StringFieldUpdateOperationsInput | string
     responseContent?: StringFieldUpdateOperationsInput | string
@@ -14515,6 +14540,7 @@ export namespace Prisma {
 
   export type ApiSyncLogCountOrderByAggregateInput = {
     id?: SortOrder
+    requestId?: SortOrder
     apiName?: SortOrder
     requestParams?: SortOrder
     responseContent?: SortOrder
@@ -14529,6 +14555,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMaxOrderByAggregateInput = {
     id?: SortOrder
+    requestId?: SortOrder
     apiName?: SortOrder
     requestParams?: SortOrder
     responseContent?: SortOrder
@@ -14539,6 +14566,7 @@ export namespace Prisma {
 
   export type ApiSyncLogMinOrderByAggregateInput = {
     id?: SortOrder
+    requestId?: SortOrder
     apiName?: SortOrder
     requestParams?: SortOrder
     responseContent?: SortOrder
