@@ -45,13 +45,18 @@ export default function ApprovalConsole() {
   const fetchPendingApprovals = async () => {
     setLoading(true);
     try {
+      const saved = localStorage.getItem("v3-demo-user");
+      const user = saved ? JSON.parse(saved) : { role: "OPERATOR", org: "" };
+
       // 获取所有工单并过滤当前角色需要审阅的
-      const res = await fetch("/api/tickets?pageSize=1000");
+      const params = new URLSearchParams({
+        pageSize: "1000",
+        role: user.role,
+        org: user.org || ""
+      });
+      const res = await fetch(`/api/tickets?${params.toString()}`);
       const json = await res.json();
       if (res.ok && json.success) {
-        const saved = localStorage.getItem("v3-demo-user");
-        const user = saved ? JSON.parse(saved) : { role: "OPERATOR" };
-        
         let filtered = json.items || [];
         // 根据审批角色过滤待办
         if (user.role === "APPROVER_L1") {

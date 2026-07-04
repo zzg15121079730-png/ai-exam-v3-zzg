@@ -43,7 +43,7 @@ export async function POST(request: Request) {
     await ensureDefaultRules();
     
     const body = await request.json();
-    const { waybillId, skuCode, quantity, operator, remark, damageLevel, specMatch } = body;
+    const { waybillId, skuCode, quantity, operator, remark, damageLevel, specMatch, org, role } = body;
 
     if (!waybillId || !skuCode || !operator) {
       return NextResponse.json({ success: false, error: "缺少必要字段 (waybillId, skuCode, operator)" }, { status: 400 });
@@ -59,6 +59,16 @@ export async function POST(request: Request) {
     const isSkuValid = await V2Service.validateSku(waybillId, skuCode);
     if (!isSkuValid) {
       return NextResponse.json({ success: false, error: `SKU 归属校验失败：该 SKU (${skuCode}) 不属于运单明细` }, { status: 400 });
+    }
+
+    // 2.5 租户归属校验：校验运单所属门店是否与扫描网点一致 (非 ADMIN / QC_LEADER)
+    if (org && role !== "ADMIN" && role !== "QC_LEADER") {
+      if (waybill.receiverStore && waybill.receiverStore !== org) {
+        return NextResponse.json({
+          success: false,
+          error: `越权操作：该运单属于 [${waybill.receiverStore}] 门店，与您当前所在的网点 [${org}] 不符，不允许跨租户进行品控扫描！`
+        }, { status: 403 });
+      }
     }
 
     // 3. 执行规则判定
@@ -168,7 +178,7 @@ export async function POST(request: Request) {
         });
         message += ` 已自动创建品控异常工单：${activeTicket.id}。`;
       } else {
-        message += ` 发现已存在的未结案例行工单：${activeTicket.id}，本次扫描明细已合并挂接。`;
+        message += ` 该批次已存在未关闭品控工单 (工单号: ${activeTicket.id})，本次扫描记录已合并挂接。`;
       }
       ticketId = activeTicket.id;
     } else {

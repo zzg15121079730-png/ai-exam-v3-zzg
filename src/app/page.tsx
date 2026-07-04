@@ -40,8 +40,16 @@ export default function Dashboard() {
   const fetchDashboardData = async () => {
     setLoading(true);
     try {
+      const saved = localStorage.getItem("v3-demo-user");
+      const user = saved ? JSON.parse(saved) : { role: "OPERATOR", org: "" };
+
       // 1. 获取工单数据计算统计指标
-      const res = await fetch("/api/tickets?pageSize=1000");
+      const params = new URLSearchParams({
+        pageSize: "1000",
+        role: user.role,
+        org: user.org || ""
+      });
+      const res = await fetch(`/api/tickets?${params.toString()}`);
       const json = await res.json();
       
       const syncRes = await fetch("/api/sync-logs?pageSize=1");

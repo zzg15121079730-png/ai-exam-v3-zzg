@@ -37,6 +37,8 @@ export default function ScanConsole() {
         body: JSON.stringify({
           ...values,
           operator: currentUser.username || "默认扫描员",
+          org: currentUser.org || "",
+          role: currentUser.role,
         })
       });
       const json = await res.json();

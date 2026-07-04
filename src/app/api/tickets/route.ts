@@ -12,6 +12,8 @@ export async function GET(request: Request) {
     const type = searchParams.get("type") || "";
     const page = parseInt(searchParams.get("page") || "1");
     const pageSize = parseInt(searchParams.get("pageSize") || "20");
+    const userRole = searchParams.get("role") || "";
+    const userOrg = searchParams.get("org") || "";
 
     const whereClause: any = {};
     if (waybillId) {
@@ -22,6 +24,13 @@ export async function GET(request: Request) {
     }
     if (type) {
       whereClause.type = type;
+    }
+
+    // 租户隔离校验：如果是网点操作员或主管，只能查看归属于自己门店/网点的工单
+    if (userOrg && (userRole === "OPERATOR" || userRole === "APPROVER_L1")) {
+      whereClause.waybill = {
+        receiverStore: userOrg
+      };
     }
 
     const [total, items] = await prisma.$transaction([
@@ -57,7 +66,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { waybillId, type, description, submitter, role } = body;
+    const { waybillId, type, description, submitter, role, org } = body;
 
     if (!waybillId || !type || !submitter || !role) {
       return NextResponse.json({ success: false, error: "缺少必要字段 (waybillId, type, submitter, role)" }, { status: 400 });
@@ -69,7 +78,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ success: false, error: "上报失败：运单在 V2 系统中不存在" }, { status: 400 });
     }
 
-    // 2. 数据隔离与权限校验：上报人角色权限校验
+    // 2. 租户归属校验：校验运单的门店是否与上报人所属分部一致 (非 ADMIN / QC_LEADER)
+    if (org && role !== "ADMIN" && role !== "QC_LEADER") {
+      if (waybill.receiverStore && waybill.receiverStore !== org) {
+        return NextResponse.json({
+          success: false,
+          error: `越权操作：该运单属于 [${waybill.receiverStore}] 门店，与您所属的网点 [${org}] 不符，不允许跨租户上报！`
+        }, { status: 403 });
+      }
+    }
+
+    // 3. 数据隔离与权限校验：上报人角色权限校验
     if (!StateMachine.checkPermission(role, "ticket:create")) {
       return NextResponse.json({ success: false, error: "越权操作：当前角色无权进行异常工单上报" }, { status: 403 });
     }

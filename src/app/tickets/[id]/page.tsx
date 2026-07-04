@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Card, Row, Col, Typography, Tag, Timeline, Button, Form, Input, Descriptions, Space, Alert, message, Modal, Spin } from "antd";
+import { Card, Row, Col, Typography, Tag, Timeline, Button, Form, Input, Descriptions, Space, Alert, message, Modal, Spin, Select } from "antd";
 import {
   FileTextOutlined,
   CheckCircleOutlined,
@@ -11,7 +11,8 @@ import {
   DollarOutlined,
   InboxOutlined,
   SafetyOutlined,
-  UserOutlined
+  UserOutlined,
+  SwapOutlined
 } from "@ant-design/icons";
 import { EXCEPTION_TYPES } from "@/utils/stateMachine";
 
@@ -34,6 +35,11 @@ export default function TicketDetail() {
   const [resubmitOpen, setResubmitOpen] = useState(false);
   const [newDesc, setNewDesc] = useState("");
   const [resubmitting, setResubmitting] = useState(false);
+
+  // 转交兜底相关
+  const [reassigning, setReassigning] = useState(false);
+  const [targetStore, setTargetStore] = useState("北京朝阳三里屯店");
+  const [reassignReason, setReassignReason] = useState("");
 
   useEffect(() => {
     const saved = localStorage.getItem("v3-demo-user");
@@ -125,6 +131,37 @@ export default function TicketDetail() {
       message.error("重新上报出错：" + e.message);
     } finally {
       setResubmitting(false);
+    }
+  };
+
+  const handleReassign = async () => {
+    if (!reassignReason) {
+      message.error("请填写转交原因备注！");
+      return;
+    }
+    setReassigning(true);
+    try {
+      const res = await fetch(`/api/tickets/${ticketId}/reassign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentRole: currentUser.role,
+          targetStore,
+          reason: reassignReason
+        })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        message.success(json.message);
+        setReassignReason("");
+        fetchTicketDetail();
+      } else {
+        message.error(json.error || "转交失败");
+      }
+    } catch (e: any) {
+      message.error("请求转交接口失败：" + e.message);
+    } finally {
+      setReassigning(false);
     }
   };
 
@@ -351,6 +388,51 @@ export default function TicketDetail() {
                       同意通过
                     </Button>
                   </div>
+                </Form.Item>
+              </Form>
+            </Card>
+          )}
+
+          {/* 离职/禁用转交兜底控制台 */}
+          {(currentUser.role === "ADMIN" || currentUser.role === "QC_LEADER" || currentUser.role === "APPROVER_L2") && 
+           (ticket.status === "APPROVAL_L1" || ticket.status === "APPROVAL_L2") && (
+            <Card
+              title={<span><SwapOutlined style={{ marginRight: 8, color: "#fa8c16" }} />审批人离职/禁用转交兜底</span>}
+              bordered={false}
+              style={{ borderRadius: 12, marginBottom: 20, boxShadow: "0 4px 12px rgba(250, 140, 22, 0.08)" }}
+            >
+              <Form layout="vertical">
+                <Form.Item label="转交至目标网点/门店" required>
+                  <Select 
+                    value={targetStore} 
+                    onChange={setTargetStore}
+                    options={[
+                      { value: "上海闵行莘庄店", label: "上海闵行莘庄店" },
+                      { value: "北京朝阳三里屯店", label: "北京朝阳三里屯店" },
+                      { value: "深圳南山科技园店", label: "深圳南山科技园店" },
+                      { value: "广州天河体育中心店", label: "广州天河体育中心店" },
+                      { value: "杭州西湖断桥店", label: "杭州西湖断桥店" }
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item label="转交原因说明" required>
+                  <Input.TextArea
+                    rows={2}
+                    placeholder="请输入转交依据，例如：原处理网点负责人已禁用，紧急转交新网点接管处理..."
+                    value={reassignReason}
+                    onChange={e => setReassignReason(e.target.value)}
+                  />
+                </Form.Item>
+                <Form.Item style={{ marginBottom: 0 }}>
+                  <Button
+                    type="primary"
+                    block
+                    onClick={handleReassign}
+                    loading={reassigning}
+                    style={{ backgroundColor: "#fa8c16", borderColor: "#fa8c16", height: 38 }}
+                  >
+                    🔀 执行转交兜底
+                  </Button>
                 </Form.Item>
               </Form>
             </Card>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Card, Table, Tag, Form, Input, Button, Select, Space, Row, Col, Typography, message, Modal, Empty } from "antd";
+import { Card, Table, Tag, Form, Input, Button, Select, Space, Row, Col, Typography, message, Modal, Empty, Alert } from "antd";
 import { AlertOutlined, PlusOutlined, SearchOutlined, ReloadOutlined } from "@ant-design/icons";
 import { useRouter } from "next/navigation";
 import { EXCEPTION_TYPES } from "@/utils/stateMachine";
@@ -27,22 +27,35 @@ export default function TicketList() {
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
 
+  // AI 智能建议相关
+  const [aiSuggesting, setAiSuggesting] = useState(false);
+  const [aiTip, setAiTip] = useState("");
+
   useEffect(() => {
     const saved = localStorage.getItem("v3-demo-user");
     if (saved) {
-      setCurrentUser(JSON.parse(saved));
+      const user = JSON.parse(saved);
+      setCurrentUser(user);
     }
-    fetchTickets(1);
+    // 延迟以确保 localstorage 读取完成
+    setTimeout(() => {
+      fetchTickets(1);
+    }, 50);
   }, []);
 
   const fetchTickets = async (p = 1) => {
     setLoading(true);
     try {
+      const saved = localStorage.getItem("v3-demo-user");
+      const user = saved ? JSON.parse(saved) : { role: "OPERATOR", org: "" };
+
       const params = new URLSearchParams({
         page: String(p),
         waybillId: searchWb,
         status: filterStatus,
         type: filterType,
+        role: user.role,
+        org: user.org || "",
       });
       const res = await fetch(`/api/tickets?${params.toString()}`);
       const json = await res.json();
@@ -58,6 +71,35 @@ export default function TicketList() {
     }
   };
 
+  const handleAiSuggest = async () => {
+    const desc = form.getFieldValue("description");
+    if (!desc) {
+      message.warning("请先填写异常描述文本，大模型将根据文字推荐子类型！");
+      return;
+    }
+    setAiSuggesting(true);
+    setAiTip("");
+    try {
+      const res = await fetch("/api/ai/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: desc })
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.suggestion) {
+        const { type, severity, reason } = json.suggestion;
+        form.setFieldsValue({ type });
+        setAiTip(`🤖 AI 智能判定类型：${(EXCEPTION_TYPES as any)[type]?.label || type}，预估严重度: ${severity} (分析原因: ${reason}) 【${json.label}】`);
+      } else {
+        message.error("AI 智能分析推荐失败");
+      }
+    } catch (e) {
+      message.error("请求大模型失败");
+    } finally {
+      setAiSuggesting(false);
+    }
+  };
+
   const handleCreateTicket = async (values: any) => {
     setSubmitting(true);
     try {
@@ -68,6 +110,7 @@ export default function TicketList() {
           ...values,
           submitter: currentUser.username || "操作员",
           role: currentUser.role,
+          org: currentUser.org || "",
         })
       });
       const json = await res.json();
@@ -75,6 +118,7 @@ export default function TicketList() {
         message.success(json.message || "异常工单上报成功！");
         setCreateModalOpen(false);
         form.resetFields();
+        setAiTip("");
         fetchTickets(1);
       } else {
         message.error(json.error || "异常工单上报失败");
@@ -313,9 +357,38 @@ export default function TicketList() {
           </Form.Item>
 
           <Form.Item
+            label="异常详情描述"
+            name="description"
+            rules={[{ required: true, message: "请详细描述具体异常情况" }]}
+          >
+            <Input.TextArea rows={4} placeholder="请填写破损程度、丢件核查经过或拒收原委等..." />
+          </Form.Item>
+
+          <div style={{ marginBottom: 16, textAlign: "right" }}>
+            <Button 
+              type="dashed" 
+              onClick={handleAiSuggest} 
+              loading={aiSuggesting}
+              style={{ borderColor: "#0fc6c2", color: "#0fc6c2" }}
+            >
+              🤖 AI 智能建议类型
+            </Button>
+          </div>
+
+          {aiTip && (
+            <Alert 
+              message={aiTip} 
+              type="info" 
+              showIcon 
+              style={{ marginBottom: 16, fontSize: 12 }} 
+            />
+          )}
+
+          <Form.Item
             label="物流异常分类"
             name="type"
             rules={[{ required: true, message: "请选择异常分类" }]}
+            tooltip="可根据 AI 建议选择或人工选择进行修改。"
           >
             <Select placeholder="选择异常类型">
               <Option value="LOGISTICS_LOSS">物流丢件（需赔付客户并在库存内重新发货）</Option>
@@ -323,15 +396,11 @@ export default function TicketList() {
               <Option value="LOGISTICS_REJECT">客户拒收（直接做原单退货入库，无理赔）</Option>
               <Option value="LOGISTICS_TIMEOUT">时效超时未签收（核查跟进）</Option>
               <Option value="LOGISTICS_ADDR_ERR">收货地址错误（拦截重寄，不产生赔付）</Option>
+              <Option value="QC_QTY_DIFF">品控：数量不符（仓储拦截）</Option>
+              <Option value="QC_DAMAGE">品控：包装破损（仓储拦截）</Option>
+              <Option value="QC_SPEC_ERR">品控：规格不符（仓储拦截）</Option>
+              <Option value="QC_LABEL_ERR">品控：标签错误（仓储拦截）</Option>
             </Select>
-          </Form.Item>
-
-          <Form.Item
-            label="异常详情描述描述"
-            name="description"
-            rules={[{ required: true, message: "请详细描述具体异常情况" }]}
-          >
-            <Input.TextArea rows={4} placeholder="请填写破损程度、丢件核查经过或拒收原委等..." />
           </Form.Item>
         </Form>
       </Modal>
