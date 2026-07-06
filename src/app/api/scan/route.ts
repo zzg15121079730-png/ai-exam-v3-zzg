@@ -23,7 +23,7 @@ async function ensureDefaultRules() {
           threshold: JSON.stringify({ minDamageLevel: 2 }),
           severity: "MEDIUM",
    
-          autoTicket true,
+          autoTicket: true,
           initApprovalLevel: 1,
         },
         {
