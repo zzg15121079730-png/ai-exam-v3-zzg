@@ -22,7 +22,8 @@ async function ensureDefaultRules() {
           conditionType: "DAMAGE",
           threshold: JSON.stringify({ minDamageLevel: 2 }),
           severity: "MEDIUM",
-          autoTicket: true,
+   
+          autoTicket true,
           initApprovalLevel: 1,
         },
         {
@@ -50,13 +51,13 @@ export async function POST(request: Request) {
     }
 
     // 1. 调用 V2 接口进行运单真实性校验并同步快照
-    const waybill = await V2Service.fetchWaybillAndSync(waybillId);
+    const host = request.headers.get("host"); const protocol = request.headers.get("x-forwarded-proto") || "http"; const origin = `${protocol}://${host}`; const waybill = await V2Service.fetchWaybillAndSync(waybillId, origin);
     if (!waybill) {
       return NextResponse.json({ success: false, error: "运单校验失败：运单在 V2 系统中不存在" }, { status: 400 });
     }
 
     // 2. 调用 V2 接口进行 SKU 归属校验
-    const isSkuValid = await V2Service.validateSku(waybillId, skuCode);
+    const isSkuValid = await V2Service.validateSku(waybillId, skuCode, origin);
     if (!isSkuValid) {
       return NextResponse.json({ success: false, error: `SKU 归属校验失败：该 SKU (${skuCode}) 不属于运单明细` }, { status: 400 });
     }
